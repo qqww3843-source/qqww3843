@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>機械手臂分揀</title>
+<style>
+body { font-family: Arial; text-align: center; padding: 20px; }
+#dropZone { width: 200px; height: 200px; border: 2px dashed #666; margin: 20px auto; position: relative; }
+.material { width: 50px; height: 50px; border-radius: 5px; line-height: 50px; color: white; font-weight: bold; position: absolute; cursor: grab; }
+#metal { background: gray; top: 20px; left: 20px; }
+#plastic { background: green; top: 80px; left: 20px; }
+#aluminum { background: blue; top: 140px; left: 20px; }
+button { padding: 10px 20px; font-size: 18px; margin: 10px; }
+#extractBtn { background-color: lightgray; }
+.lamp { width: 30px; height: 30px; border-radius: 50%; display: inline-block; margin: 5px; }
+#GL { background: lightgreen; }
+#RL { background: lightcoral; }
+#YL { background: yellow; }
+#log { margin-top:20px; border:1px solid #ccc; padding:10px; width:400px; margin-left:auto; margin-right:auto; height:150px; overflow-y:auto; text-align:left; }
+#device { margin: 20px auto; width: 300px; height: 100px; border: 1px solid #ccc; position: relative; }
+.device-box { width: 50px; height: 50px; position: absolute; border: 1px solid #000; text-align:center; line-height:50px; border-radius:5px; }
+#stamp { background: lightblue; left: 20px; top: 25px; }
+#drill { background: lightgray; left: 120px; top: 25px; }
+#clamp { background: lightpink; left: 220px; top: 25px; }
+#modeStatus { margin-top: 10px; font-size: 16px; color: blue; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>機械手臂分揀</h1>
+<p>先選擇功能，然後拖放料件至進料區 (金屬=金屬, 塑膠=塑膠, 鋁=鋁)</p>
+<div>
+<button id="singleBtn">單一循環</button>
+<button id="continuousBtn">連續循環</button>
+<button id="jumpBtn">跳躍功能(鋁料)</button>
+</div>
+<div id="modeStatus">尚未選擇功能</div>
+<div id="dropZone"></div>
+<div id="materialContainer">
+  <div id="metal" class="material" draggable="true">金屬</div>
+  <div id="plastic" class="material" draggable="true">塑膠</div>
+  <div id="aluminum" class="material" draggable="true">鋁</div>
+</div>
+<div>
+  運轉燈 <span id="RL" class="lamp"></span>
+  待機燈 <span id="GL" class="lamp"></span>
+  黃燈 <span id="YL" class="lamp"></span>
+</div>
+<div id="device">
+  <div id="stamp" class="device-box">蓋印</div>
+  <div id="drill" class="device-box">鑽孔</div>
+  <div id="clamp" class="device-box">夾緊</div>
+</div>
+<button id="extractBtn">人工取出</button>
+<button id="resetBtn">賦歸</button>
+<div id="log"></div>
+<script>
+let dropZone = document.getElementById('dropZone');
+let log = document.getElementById('log');
+let GL = document.getElementById('GL');
+let RL = document.getElementById('RL');
+let YL = document.getElementById('YL');
+let extractBtn = document.getElementById('extractBtn');
+let modeStatus = document.getElementById('modeStatus');
+let mode = null;
+let itemQueue = [];
+let processing = false;
+let extractBlinkInterval = null;
+function dragStart(e){ e.dataTransfer.setData('text/plain', e.target.id); }
+["metal","plastic","aluminum"].forEach(id=>{
+  let el = document.getElementById(id);
+  el.addEventListener('dragstart', dragStart);
+});
+dropZone.addEventListener('dragover', e=>e.preventDefault());
+dropZone.addEventListener('drop', e=>{
+  e.preventDefault();
+  if(!mode){ alert('請先選擇單一循環、連續循環或跳躍功能'); return; }
+  let id = e.dataTransfer.getData('text');
+  itemQueue.push(id);
+  if(!processing) processQueue();
+});
+async function processQueue(){
+  if(itemQueue.length===0){ processing=false; return; }
+  processing=true;
+  RL.style.background='red'; GL.style.background='lightgreen'; YL.style.background='yellow';
+  do {
+    let type = itemQueue.shift();
+    if(!type) break;
+    log.innerHTML += `偵測到${type}料件<br>`;
+    if(mode==='single') await processItem(type);
+    else if(mode==='continuous') await processItem(type);
+    else if(mode==='jump'){
+      if(type==='aluminum'){ await drill(); await clamp(); }
+      else { await processItem(type); }
+    }
+    startExtractBlink();
+  } while(mode==='continuous' && itemQueue.length>0);
+  RL.style.background='lightcoral'; GL.style.background='lightgreen';
+  processing=false;
+}
+function startExtractBlink(){
+  clearInterval(extractBlinkInterval);
+  extractBlinkInterval = setInterval(()=>{
+    if(extractBtn.style.background==='red') extractBtn.style.background='lightgray';
+    else extractBtn.style.background='red';
+  }, 500);
+}
+function stopExtractBlink(){
+  clearInterval(extractBlinkInterval);
+  extractBtn.style.background='lightgray';
+}
+function delay(ms){ return new Promise(resolve=>setTimeout(resolve,ms)); }
+async function processItem(type){
+  if(type==='plastic') await stamp();
+  else if(type==='metal') { await stamp(); await drill(); await clamp(); }
+  else if(type==='aluminum') { await drill(); await clamp(); }
+  YL.style.background='yellow';
+  log.innerHTML += `等待人工取出<br>`;
+}
+function stamp(){ return new Promise(async resolve=>{
+  let el = document.getElementById('stamp'); el.style.background='blue'; log.innerHTML+='蓋印中<br>'; await delay(1000); el.style.background='lightblue'; resolve();
+});}
+function drill(){ return new Promise(async resolve=>{
+  let el = document.getElementById('drill'); el.style.background='gray'; log.innerHTML+='鑽孔中<br>'; await delay(1000); el.style.background='lightgray'; resolve();
+});}
+function clamp(){ return new Promise(async resolve=>{
+  let el = document.getElementById('clamp'); el.style.background='pink'; log.innerHTML+='夾緊中<br>'; await delay(1000); el.style.background='lightpink'; resolve();
+});}
+document.getElementById('singleBtn').addEventListener('click', ()=>{ mode='single'; modeStatus.innerText='已選擇: 單一循環'; });
+document.getElementById('continuousBtn').addEventListener('click', ()=>{ mode='continuous'; modeStatus.innerText='已選擇: 連續循環'; });
+document.getElementById('jumpBtn').addEventListener('click', ()=>{ mode='jump'; modeStatus.innerText='已選擇: 跳躍功能'; });
+document.getElementById('extractBtn').addEventListener('click', ()=>{
+  YL.style.background='lightyellow'; log.innerHTML+='人工取出完成<br>'; stopExtractBlink();
+});
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  itemQueue=[]; processing=false; mode=null; log.innerHTML='系統已重置<br>'; GL.style.background='lightgreen'; RL.style.background='lightcoral'; YL.style.background='lightyellow'; stopExtractBlink(); modeStatus.innerText='尚未選擇功能';
+});
+</script>
+</body>
+</html>
